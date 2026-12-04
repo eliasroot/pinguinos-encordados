@@ -1,9 +1,11 @@
 // Servidor de Pingüinos Encordados. Sin dependencias: solo Node 18+.
-// - El juego (código fuente) solo se entrega a quien tenga permiso: el anfitrión (clave) o un invitado con enlace válido.
+// - Abres la página, pulsas "Jugar online" y se genera un enlace de invitación.
+// - Ese enlace sirve UNA sola vez por amigo y vence si el anfitrión sale, si empieza la partida o a los 30 min.
+// - Opcional: define HOST_KEY para que crear salas pida una clave.
 // - Cada enlace de invitación sirve UNA sola vez y vence si el anfitrión sale, si empieza la partida o a los 30 min.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
-const HOST_KEY = process.env.HOST_KEY || crypto.randomBytes(4).toString('hex');
+const HOST_KEY = process.env.HOST_KEY || ''; // opcional: si no la defines, cualquiera puede crear una sala
 const LINK_TTL = 30 * 60e3, ROOM_TTL = 3 * 3600e3, MAX_GUESTS = 3;
 const GAME = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const sessions = new Map(), rooms = new Map(), tokens = new Map(), fails = new Map();
@@ -15,7 +17,7 @@ function session(req, res) {
   const m = COOKIE.exec(req.headers.cookie || '');
   let s = m && sessions.get(m[1]);
   if (!s) {
-    s = { id: rid(18), host: false, t: Date.now() }; sessions.set(s.id, s);
+    s = { id: rid(18), host: !HOST_KEY, t: Date.now() }; sessions.set(s.id, s);
     res.setHeader('Set-Cookie', 'pe_s=' + s.id + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400' + (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''));
   }
   return s;
@@ -169,5 +171,5 @@ setInterval(() => { // limpieza: salas viejas, enlaces sin usar vencidos, sesion
 
 srv.listen(PORT, () => {
   console.log('Pingüinos Encordados en http://localhost:' + PORT);
-  if (!process.env.HOST_KEY) console.log('Clave de anfitrión (temporal): ' + HOST_KEY + '  — define HOST_KEY para fijar la tuya.');
+  if (!HOST_KEY) console.log('Sin clave de anfitrión: cualquiera con la dirección puede crear salas.');
 });
