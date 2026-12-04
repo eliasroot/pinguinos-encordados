@@ -234,16 +234,6 @@ body.playing #tc{display:flex}
 <button class="btn blue" id="bo"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Jugar online (2 a 4)</button>
 </div>
 <div class="hint">
-<span class="it only-k">Arriba salta · abajo sujeta la cuerda</span>
-<span class="it only-t">Joystick: izquierda / derecha</span>
-<span class="it only-t">SALTAR: salta</span>
-<span class="it only-t">CUERDA: sostiene a tus amigos si caen</span>
-<span class="it"><svg class="ic" aria-hidden="true"><use href="#i-fish"/></svg>cada 5 =<svg class="ic f" style="color:#ff6b7a" aria-hidden="true"><use href="#i-heart"/></svg></span>
-<span class="it">Gancho: salta otra vez en el aire</span>
-<span class="it">Besito: párense frente a frente</span>
-<span class="it">Resorte: salto alto</span>
-<span class="it">Escudo: salva una caída</span>
-<span class="it only-k"><span class="k">M</span> música</span>
 <button type="button" class="danger" id="del">Eliminar el progreso</button>
 </div>
 </div>
@@ -350,7 +340,7 @@ const TH=[
 {n:'Primavera',ic:'flower',c:'#3fb86a',sky:[[70,140,220],[140,200,245],[255,236,200]],sun:'#fff7b0',m:[['#7fcf8a','#4fa86a'],['#5fbf78','#3a9560'],['#3fa060','#2c7a4a']],ground:'#2f7a4a',tree:['#4cc46a','#ff9fc2','#7fdc7a'],body:[[130,96,60],[70,46,28]],cr:'#9a7248',top:'#6fd26a',top2:'#a6ec7a',edge:'#3a2a18',drip:'#4fb85a',fl:'#ffb3d1',rope:['#c89b5c','#8a5a2b'],flag:['#ff7aa8','#ffe066']},
 {n:'Isla del Amor',ic:'heart',c:'#e0417f',hf:1,sea:1,sky:[[60,20,90],[210,80,150],[255,190,200]],sun:'#ffe0ee',m:[['#e58fc0','#b8609c'],['#d070b0','#9a4a88'],['#b0508f','#80386f']],ground:'#3a2a8a',tree:['#ff8fb8','#e65f98','#ff6fa5'],body:[[255,214,170],[200,130,120]],cr:'#ffc9a0',top:'#ffe9bd',top2:'#ffc9d9',edge:'#a05a70',drip:'#ff9fc0',fl:'#ff6b9a',rope:['#ff7aa8','#e0416f'],flag:['#ff3b6b','#ffb3cf']}
 ];
-const PROF={cat:['#f2994a','#fff1dc'],rabbit:['#f1ece4','#fff'],monkey:['#9b6a3a','#f2cfa6'],panda:['#f7f7f7','#22262e','#22262e'],fox:['#e8742a','#fff3e0'],frog:['#58c45a','#d6f5a8'],pig:['#ffb3c6','#f08fa8'],bear:['#8b5a34','#d9ad7c'],mouse:['#a9b1bf','#ffb0c4'],lion:['#f6c154','#fff0d0']};
+const PROF={cat:['#f2994a','#fff1dc'],rabbit:['#f1ece4','#fff'],monkey:['#9b6a3a','#f2cfa6'],panda:['#f7f7f7','#22262e','#22262e'],fox:['#e8742a','#fff3e0'],frog:['#58c45a','#d6f5a8'],pig:['#ffb3c6','#f08fa8'],bear:['#8b5a34','#d9ad7c'],mouse:['#a9b1bf','#ffb0c4'],lion:['#f6c154','#fff0d0'],owl:['#8d6e9c','#ffa41f','#fff4da','#1b2536']};
 const FD={peng:['fish'],cat:['fish'],chick:['corn'],dog:['kibble','bone'],rabbit:['carrot'],monkey:['banana'],panda:['bamboo'],fox:['grape'],frog:['fly'],pig:['apple'],bear:['honey'],owl:['berry'],mouse:['cheese'],lion:['chop','bone'],dino:['chop','bone'],duck:['bread'],cow:['grass'],wolf:['bone','chop'],turtle:['lettuce']};
 const FDR={fish:(x,y)=>{R(x-3,y-1,5,3,'#ff9f1c');R(x+2,y-2,2,5,'#ff6b35');R(x-3,y,1,1,'#fff');R(x-1,y+1,3,1,'#ffe66d')},
 corn:(x,y)=>{R(x-1,y-3,3,6,'#ffd93b');R(x,y-3,1,6,'#f0b41c');R(x-2,y,1,3,'#4cc46a');R(x+2,y,1,3,'#4cc46a')},
@@ -899,7 +889,7 @@ function charAt(s,x0,y0,p){
  else if(s==='wolf'){const F='#8f9aa8',D='#5d6776';r(-2,5+wag,2,5,F);arms(D);r(1,3,8,8,F);r(2,2,6,1,F);r(2,0,2,3,D);r(5,0,2,3,D);r(7,5,3,3,'#cdd5df');r(9,5,1,1,dk);r(6,4,1,1,'#ffd166');r(3,9,4,2,'#e6ebf2');feet(D);if(p.eat>0)r(10,5,3,2,'#ff9f1c');ny=7;ht=2;L=[[5,3,3,3]]}
  else if(s==='turtle'){const G='#3f9b55',D='#2a6e3a',S='#9ed36a';r(-1,9,1,1,S);r(0,3,8,1,G);r(0,4,8,6,G);r(2,5,2,2,D);r(5,5,2,2,D);r(0,9,8,1,D);r(8,3,3,4,S);r(9,4,1,1,dk);r(10,6,1,1,D);feet(S);if(p.eat>0)r(11,5,3,2,'#ff9f1c');ny=7;ht=3;L=[[8,3,3,3]]}
  else{L=[[4,0,4,4]]}
- const PF=PROF[s];if(PF&&Math.abs(p.vx||0)>.25&&L.length>1){const e=L[L.length-1];L.slice(0,-1).forEach(([a,b,w,k])=>r(a,b,w,k,PF[0]));r(e[0],e[1],e[2],e[3],PF[0]);if(PF[2])r(6,e[1],3,e[3],PF[2]);r(7,e[1]+1,1,PF[2]?1:2,PF[2]?'#fff':dk);r(8,e[1]+2,2,2,PF[1]);r(9,e[1]+2,1,1,dk);L=[[6,e[1],3,e[3]]]}
+ const PF=PROF[s];if(PF&&(Math.abs(p.vx||0)>.25||p.em==='kiss'||p.em==='love')&&L.length>1){const e=L[L.length-1];L.slice(0,-1).forEach(([a,b,w,k])=>r(a,b,w,k,PF[0]));r(e[0],e[1],e[2],e[3],PF[0]);if(PF[2])r(6,e[1],3,e[3],PF[2]);r(7,e[1]+1,1,PF[2]?1:2,PF[3]||(PF[2]?'#fff':dk));r(8,e[1]+2,2,2,PF[1]);r(9,e[1]+2,1,1,dk);L=[[6,e[1],3,e[3]]]}
  const n=p.nk,h=p.hd,fx2=p.fc;
  /* piernas, torso y pies */
  const ty=s==='peng'?6:s==='lion'||s==='dog'?8:7,th_=11-ty;
