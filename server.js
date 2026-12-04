@@ -1,22 +1,85 @@
 // Servidor de Pingüinos Encordados. Sin dependencias: solo Node 18+.
-// Sirve /public y crea salas de 2 jugadores por WebSocket en /ws?room=codigo
+// - El juego (código fuente) solo se entrega a quien tenga permiso: el anfitrión (clave) o un invitado con enlace válido.
+// - Cada enlace de invitación sirve UNA sola vez y vence si el anfitrión sale, si empieza la partida o a los 30 min.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
-const PUB = path.join(__dirname, 'public');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-const rooms = new Map();
+const HOST_KEY = process.env.HOST_KEY || crypto.randomBytes(4).toString('hex');
+const LINK_TTL = 30 * 60e3, ROOM_TTL = 3 * 3600e3, MAX_GUESTS = 3;
+const GAME = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+const sessions = new Map(), rooms = new Map(), tokens = new Map(), fails = new Map();
+const rid = n => crypto.randomBytes(n).toString('base64url');
+const sha = s => crypto.createHash('sha256').update(String(s)).digest();
+const COOKIE = /(?:^|;\s*)pe_s=([\w-]{16,})/;
 
-const srv = http.createServer((req, res) => {
+function session(req, res) {
+  const m = COOKIE.exec(req.headers.cookie || '');
+  let s = m && sessions.get(m[1]);
+  if (!s) {
+    s = { id: rid(18), host: false, t: Date.now() }; sessions.set(s.id, s);
+    res.setHeader('Set-Cookie', 'pe_s=' + s.id + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400' + (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''));
+  }
+  return s;
+}
+const page = (t, m, extra = '') => '<!DOCTYPE html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + t + '</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1630;color:#eaf3ff;font-family:system-ui,sans-serif;text-align:center"><main style="padding:24px;max-width:340px"><h1 style="font-size:24px">' + t + '</h1><p style="color:#93a9cc">' + m + '</p>' + extra + '</main>';
+const LOGIN = page('Pingüinos Encordados', 'Entra con la clave de anfitrión para crear una sala.',
+  '<input id="k" type="password" placeholder="Clave de anfitrión" style="padding:10px;border-radius:8px;border:0;width:100%;box-sizing:border-box"><button onclick="go()" style="margin-top:10px;padding:10px 20px;border:0;border-radius:8px;background:#ffd166;font-weight:800">Entrar</button><script>async function go(){const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:k.value})});if(r.ok)location.reload();else alert(r.status===429?"Demasiados intentos. Espera unos minutos.":"Clave incorrecta")}k.onkeydown=e=>{if(e.key==="Enter")go()}</script>');
+const send = (res, code, type, body) => res.writeHead(code, { 'Content-Type': type }).end(body);
+const serveGame = (res, cfg) => send(res, 200, 'text/html; charset=utf-8', GAME.replace('<head>', '<head><script>window.PE=' + JSON.stringify(cfg) + '</script>'));
+const body = r => new Promise(ok => { let b = ''; r.on('data', d => { b += d; if (b.length > 1024) r.destroy(); }); r.on('end', () => { try { ok(JSON.parse(b)); } catch (e) { ok({}); } }); });
+
+/* ---------- salas y enlaces de un solo uso ---------- */
+function newToken(room) { const t = rid(12); tokens.set(t, room); room.tok.set(t, { sid: null, exp: Date.now() + LINK_TTL }); return t; }
+function pushLink(room) {
+  if (!room.host) return;
+  for (const [t, v] of room.tok) if (!v.sid && v.exp < Date.now()) { room.tok.delete(t); tokens.delete(t); }
+  let cur = [...room.tok].find(([, v]) => !v.sid);
+  if (!cur && !room.started && room.guests.size < MAX_GUESTS) cur = [newToken(room)];
+  text(room.host, JSON.stringify({ link: cur && !room.started ? '/j/' + cur[0] : null }));
+}
+function destroy(room) {
+  if (room.dead) return; room.dead = true; rooms.delete(room.code);
+  for (const t of room.tok.keys()) tokens.delete(t);
+  const cc = Buffer.alloc(2); cc.writeUInt16BE(4002);
+  for (const c of room.conns) if (!c.sock.destroyed) c.sock.end(frame(8, cc));
+}
+
+const srv = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Robots-Tag', 'noindex'); res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('X-Content-Type-Options', 'nosniff');
   if (u.pathname === '/health') return res.end('ok');
-  const f = path.join(PUB, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname));
-  if (!f.startsWith(PUB + path.sep)) return res.writeHead(403).end();
-  fs.readFile(f, (e, b) => {
-    if (e) return res.writeHead(404).end('No encontrado');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }).end(b);
-  });
+  const s = session(req, res);
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
+
+  if (req.method === 'POST' && u.pathname === '/api/login') {
+    const f = fails.get(ip) || { n: 0, t: Date.now() };
+    if (Date.now() - f.t > 10 * 60e3) { f.n = 0; f.t = Date.now(); }
+    if (f.n >= 8) return res.writeHead(429).end();
+    const b = await body(req);
+    if (crypto.timingSafeEqual(sha(b.key), sha(HOST_KEY))) { s.host = true; fails.delete(ip); return res.writeHead(204).end(); }
+    f.n++; fails.set(ip, f); return res.writeHead(401).end();
+  }
+  if (req.method === 'POST' && u.pathname === '/api/room') {
+    if (!s.host) return res.writeHead(401).end();
+    for (const r of rooms.values()) if (r.hostSid === s.id) destroy(r); // una sala por anfitrión
+    const room = { code: rid(9), hostSid: s.id, tok: new Map(), guests: new Set(), gc: new Map(), conns: new Set(), host: null, started: false, born: Date.now() };
+    rooms.set(room.code, room);
+    setTimeout(() => { if (!room.host) destroy(room); }, 60e3);
+    return send(res, 200, 'application/json', JSON.stringify({ code: room.code, link: '/j/' + newToken(room) }));
+  }
+  if (req.method !== 'GET') return res.writeHead(405).end();
+  if (u.pathname === '/') return s.host ? serveGame(res, { role: 'host' }) : send(res, 200, 'text/html; charset=utf-8', LOGIN);
+
+  const m = /^\/j\/([\w-]{16})$/.exec(u.pathname), room = m && tokens.get(m[1]), v = room && room.tok.get(m[1]);
+  if (!v || room.dead) return send(res, 410, 'text/html; charset=utf-8', page('Enlace vencido', 'Este enlace ya se usó o la sala se cerró. Pide uno nuevo al anfitrión.'));
+  if (v.sid !== s.id) { // primer uso
+    if (v.sid || room.started || v.exp < Date.now() || room.guests.size >= MAX_GUESTS) return send(res, 410, 'text/html; charset=utf-8', page('Enlace vencido', 'Este enlace ya se usó o la sala se cerró. Pide uno nuevo al anfitrión.'));
+    v.sid = s.id; room.guests.add(s.id); pushLink(room);
+  }
+  serveGame(res, { role: 'guest', room: room.code });
 });
 
+/* ---------- WebSocket ---------- */
 function frame(op, buf) {
   const n = buf.length; let h;
   if (n < 126) h = Buffer.from([0x80 | op, n]);
@@ -25,19 +88,33 @@ function frame(op, buf) {
   return Buffer.concat([h, buf]);
 }
 const text = (c, s) => { if (!c.sock.destroyed) c.sock.write(frame(1, Buffer.from(s))); };
+const announce = room => { for (const c of room.conns) text(c, JSON.stringify({ peers: room.conns.size - 1 })); };
 
-function announce(room) {
-  for (const c of room) text(c, JSON.stringify({ peers: room.size - 1 }));
-}
 function leave(c) {
   if (c.gone) return; c.gone = true; clearInterval(c.ping);
-  c.room.delete(c);
-  if (c.room.size === 0) rooms.delete(c.code); else announce(c.room);
+  const room = c.room; room.conns.delete(c);
+  if (room.dead) return;
+  if (c.role === 'host') { room.host = null; return destroy(room); } // el anfitrión sale: el enlace muere
+  if (room.gc.get(c.sid) === c) room.gc.delete(c.sid);
+  if (!room.started) { // el invitado se fue antes de empezar: libera su lugar, su enlace queda anulado
+    room.guests.delete(c.sid);
+    for (const [t, v] of room.tok) if (v.sid === c.sid) { room.tok.delete(t); tokens.delete(t); }
+    pushLink(room);
+  }
+  announce(room);
 }
 
 function onFrame(c, op, data) {
-  if (op === 1) { // texto: reenviar tal cual al otro jugador
-    for (const o of c.room) if (o !== c) text(o, data.toString());
+  const room = c.room;
+  if (op === 1) { // texto: solo mensajes permitidos según el rol
+    const s = data.toString(), host = c.role === 'host';
+    if (!(host ? s.startsWith('{"n":"st"') || s.startsWith('{"n":"cfg"') : s.startsWith('{"n":"hello"') || s.startsWith('{"n":"inp"'))) return;
+    if (host && !room.started && s.startsWith('{"n":"st","d":{"ph":"play"')) { // empezó: se sellan los enlaces sin usar
+      room.started = true;
+      for (const [t, v] of room.tok) if (!v.sid) { room.tok.delete(t); tokens.delete(t); }
+      pushLink(room);
+    }
+    for (const o of room.conns) if (o !== c && (host || o.role === 'host')) text(o, s);
   } else if (op === 8) { c.sock.end(frame(8, Buffer.alloc(0))); }
   else if (op === 9) c.sock.write(frame(10, data));
 }
@@ -60,26 +137,37 @@ function parse(c, chunk) {
 }
 
 srv.on('upgrade', (req, sock) => {
-  const u = new URL(req.url, 'http://x');
-  const code = u.searchParams.get('room') || '', key = req.headers['sec-websocket-key'];
-  if (u.pathname !== '/ws' || !key || !/^[a-z0-9]{3,12}$/.test(code)) return sock.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+  const u = new URL(req.url, 'http://x'), key = req.headers['sec-websocket-key'];
+  const bad = code => sock.end('HTTP/1.1 ' + code + '\r\n\r\n');
+  const m = COOKIE.exec(req.headers.cookie || ''), s = m && sessions.get(m[1]);
+  const room = rooms.get(u.searchParams.get('room') || ''), role = u.searchParams.get('role');
+  try { if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return bad('403 Forbidden'); } catch (e) { return bad('403 Forbidden'); }
+  if (u.pathname !== '/ws' || !key || !s || !room || !['host', 'guest'].includes(role)) return bad('400 Bad Request');
+  if (role === 'host' ? !(s.host && room.hostSid === s.id) : !room.guests.has(s.id)) return bad('403 Forbidden');
+  const old = role === 'host' ? room.host : room.gc.get(s.id);
+  if (old) { leaveSilently(old); }
   const acc = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + acc + '\r\n\r\n');
   sock.setNoDelay(true);
-
-  let room = rooms.get(code);
-  if (room && room.size >= 2) { // sala llena: cerrar con código 4001
-    const cc = Buffer.alloc(2); cc.writeUInt16BE(4001);
-    return sock.end(frame(8, cc));
-  }
-  if (!room) { room = new Set(); rooms.set(code, room); }
-  const c = { sock, room, code, buf: Buffer.alloc(0), gone: false };
+  const c = { sock, room, role, sid: s.id, buf: Buffer.alloc(0), gone: false };
   c.ping = setInterval(() => { if (!sock.destroyed) sock.write(frame(9, Buffer.alloc(0))); }, 20000);
-  room.add(c);
+  room.conns.add(c);
+  if (role === 'host') room.host = c; else room.gc.set(s.id, c);
   sock.on('data', d => parse(c, d));
   sock.on('close', () => leave(c));
   sock.on('error', () => sock.destroy());
   announce(room);
+  if (role === 'host') pushLink(room);
 });
+function leaveSilently(c) { c.gone = true; clearInterval(c.ping); c.room.conns.delete(c); c.sock.destroy(); }
 
-srv.listen(PORT, () => console.log('Pingüinos Encordados en http://localhost:' + PORT));
+setInterval(() => { // limpieza: salas viejas, enlaces sin usar vencidos, sesiones de más de 24 h
+  const now = Date.now();
+  for (const r of rooms.values()) { if (now - r.born > ROOM_TTL) destroy(r); else pushLink(r); }
+  for (const [k, s] of sessions) if (now - s.t > 24 * 3600e3) sessions.delete(k);
+}, 60e3).unref();
+
+srv.listen(PORT, () => {
+  console.log('Pingüinos Encordados en http://localhost:' + PORT);
+  if (!process.env.HOST_KEY) console.log('Clave de anfitrión (temporal): ' + HOST_KEY + '  — define HOST_KEY para fijar la tuya.');
+});
