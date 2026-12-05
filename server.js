@@ -1,8 +1,9 @@
 // Servidor de Pingüinos Encordados. Sin dependencias: solo Node 18+.
 // - Abres la página, pulsas "Jugar online" y se genera un enlace de invitación.
-// - Ese enlace sirve UNA sola vez por amigo y vence si el anfitrión sale, si empieza la partida o a los 30 min.
+// - El enlace es válido mientras la sala no haya empezado, no haya expirado (30 min) y no esté llena (máx 7).
+// - Se eliminó la restricción de "un solo uso por sesión" para evitar que el enlace aparezca como "vencido" 
+//   si el anfitrión lo prueba, si hay previsualizaciones del navegador o si el amigo necesita reconectar.
 // - Opcional: define HOST_KEY para que crear salas pida una clave.
-// - Cada enlace de invitación sirve UNA sola vez y vence si el anfitrión sale, si empieza la partida o a los 30 min.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const HOST_KEY = process.env.HOST_KEY || ''; // opcional: si no la defines, cualquiera puede crear una sala
@@ -31,15 +32,32 @@ const send = (res, code, type, body) => res.writeHead(code, { 'Content-Type': ty
 const serveGame = (res, cfg) => send(res, 200, 'text/html; charset=utf-8', GAME.replace('<head>', '<head><script>window.PE=' + JSON.stringify(cfg) + '</script>'));
 const body = r => new Promise(ok => { let b = ''; r.on('data', d => { b += d; if (b.length > 1024) r.destroy(); }); r.on('end', () => { try { ok(JSON.parse(b)); } catch (e) { ok({}); } }); });
 
-/* ---------- salas y enlaces de un solo uso ---------- */
-function newToken(room) { const t = rid(12); tokens.set(t, room); room.tok.set(t, { sid: null, exp: Date.now() + LINK_TTL }); return t; }
+/* ---------- salas y enlaces ---------- */
+function newToken(room) { 
+  const t = rid(12); 
+  tokens.set(t, room); 
+  room.tok.set(t, { exp: Date.now() + LINK_TTL }); 
+  return t; 
+}
+
 function pushLink(room) {
   if (!room.host) return;
-  for (const [t, v] of room.tok) if (!v.sid && v.exp < Date.now()) { room.tok.delete(t); tokens.delete(t); }
-  let cur = [...room.tok].find(([, v]) => !v.sid);
-  if (!cur && !room.started && room.guests.size < MAX_GUESTS) cur = [newToken(room)];
-  text(room.host, JSON.stringify({ link: cur && !room.started ? '/j/' + cur[0] : null }));
+  // Limpiar tokens expirados
+  for (const [t, v] of room.tok) {
+    if (v.exp < Date.now()) {
+      room.tok.delete(t);
+      tokens.delete(t);
+    }
+  }
+  // Si no hay tokens y la sala no ha empezado y hay espacio, crear uno nuevo
+  if (room.tok.size === 0 && !room.started && room.guests.size < MAX_GUESTS) {
+    newToken(room);
+  }
+  // Enviar el primer token válido al anfitrión
+  const firstToken = room.tok.keys().next().value;
+  text(room.host, JSON.stringify({ link: firstToken && !room.started ? '/j/' + firstToken : null }));
 }
+
 function destroy(room) {
   if (room.dead) return; room.dead = true; rooms.delete(room.code);
   for (const t of room.tok.keys()) tokens.delete(t);
@@ -76,9 +94,16 @@ const srv = http.createServer(async (req, res) => {
 
   const m = /^\/j\/([\w-]{16})$/.exec(u.pathname), room = m && tokens.get(m[1]), v = room && room.tok.get(m[1]);
   if (!v || room.dead) return send(res, 410, 'text/html; charset=utf-8', page('Enlace vencido', 'Este enlace ya se usó o la sala se cerró. Pide uno nuevo al anfitrión.'));
-  if (v.sid !== s.id) { // primer uso
-    if (v.sid || room.started || v.exp < Date.now() || room.guests.size >= MAX_GUESTS) return send(res, 410, 'text/html; charset=utf-8', page('Enlace vencido', 'Este enlace ya se usó o la sala se cerró. Pide uno nuevo al anfitrión.'));
-    v.sid = s.id; room.guests.add(s.id); pushLink(room);
+  
+  // Se permite el acceso mientras el enlace sea válido, la sala no haya empezado y no esté llena.
+  // Esto evita que el enlace se marque como "vencido" si el anfitrión lo prueba o si hay previsualizaciones del navegador.
+  if (room.started || v.exp < Date.now() || room.guests.size >= MAX_GUESTS) {
+    return send(res, 410, 'text/html; charset=utf-8', page('Enlace vencido', 'Este enlace ya se usó o la sala se cerró. Pide uno nuevo al anfitrión.'));
+  }
+  
+  if (!room.guests.has(s.id)) {
+    room.guests.add(s.id);
+    pushLink(room);
   }
   serveGame(res, { role: 'guest', room: room.code });
 });
@@ -100,9 +125,8 @@ function leave(c) {
   if (room.dead) return;
   if (c.role === 'host') { room.host = null; return destroy(room); } // el anfitrión sale: el enlace muere
   if (room.gc.get(c.sid) === c) room.gc.delete(c.sid);
-  if (!room.started) { // el invitado se fue antes de empezar: libera su lugar, su enlace queda anulado
+  if (!room.started) { // el invitado se fue antes de empezar: libera su lugar
     room.guests.delete(c.sid);
-    for (const [t, v] of room.tok) if (v.sid === c.sid) { room.tok.delete(t); tokens.delete(t); }
     pushLink(room);
   }
   announce(room);
@@ -115,7 +139,7 @@ function onFrame(c, op, data) {
     if (!(host ? HOST_MSGS : GUEST_MSGS).some(n => s.startsWith('{"n":"' + n + '"'))) return;
     if (host && !room.started && (s.startsWith('{"n":"gstart"') || s.startsWith('{"n":"st","d":{"ph":"play"'))) { // empezó: se sellan los enlaces sin usar
       room.started = true;
-      for (const [t, v] of room.tok) if (!v.sid) { room.tok.delete(t); tokens.delete(t); }
+      for (const [t, v] of room.tok) { room.tok.delete(t); tokens.delete(t); }
       pushLink(room);
     }
     for (const o of room.conns) if (o !== c && (host || o.role === 'host')) text(o, s);
