@@ -6,7 +6,9 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const HOST_KEY = process.env.HOST_KEY || ''; // opcional: si no la defines, cualquiera puede crear una sala
-const LINK_TTL = 30 * 60e3, ROOM_TTL = 3 * 3600e3, MAX_GUESTS = 3;
+const LINK_TTL = 30 * 60e3, ROOM_TTL = 3 * 3600e3, MAX_GUESTS = 7;
+// Mensajes permitidos por rol (modo clásico + Carrera Gravitacional online)
+const HOST_MSGS = ['st', 'cfg', 'gstart', 'gfl', 'gx', 'gw', 'gq'], GUEST_MSGS = ['hello', 'inp', 'gf'];
 const GAME = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
 const sessions = new Map(), rooms = new Map(), tokens = new Map(), fails = new Map();
 const rid = n => crypto.randomBytes(n).toString('base64url');
@@ -110,8 +112,8 @@ function onFrame(c, op, data) {
   const room = c.room;
   if (op === 1) { // texto: solo mensajes permitidos según el rol
     const s = data.toString(), host = c.role === 'host';
-    if (!(host ? s.startsWith('{"n":"st"') || s.startsWith('{"n":"cfg"') : s.startsWith('{"n":"hello"') || s.startsWith('{"n":"inp"'))) return;
-    if (host && !room.started && s.startsWith('{"n":"st","d":{"ph":"play"')) { // empezó: se sellan los enlaces sin usar
+    if (!(host ? HOST_MSGS : GUEST_MSGS).some(n => s.startsWith('{"n":"' + n + '"'))) return;
+    if (host && !room.started && (s.startsWith('{"n":"gstart"') || s.startsWith('{"n":"st","d":{"ph":"play"'))) { // empezó: se sellan los enlaces sin usar
       room.started = true;
       for (const [t, v] of room.tok) if (!v.sid) { room.tok.delete(t); tokens.delete(t); }
       pushLink(room);
