@@ -440,10 +440,10 @@ body.fight #tc{--bz:clamp(64px,22vmin,104px);--jz:clamp(112px,34vmin,168px)}
 <div class="whl" id="whl"><div class="wcir"><div id="wsl"></div><div class="wctr"><b id="wlab">Emotes</b><button type="button" class="btn mini2" id="wed">Editar</button></div></div></div>
 <div class="scr on" id="start"><div class="panel">
 <div id="v-menu" class="v" data-gm="classic">
-<div class="sign"><h1>Don't <span>let Go!</span></h1><p>Echo para divertirse.</p></div>
+<div class="sign"><h1>Don't <span>let Go! </span></h1><p>Echo para divertirse.</p></div>
 <div class="top cl-only">
 <div class="seg only-k" id="cnt" style="align-items:center"><b style="color:#fff">Jugadores:</b></div>
-<label class="chk"><input type="checkbox" id="same">Todos con el mismo atuendo</label>
+<label class="chk"><input type="checkbox" id="same">Todos con el mismo atuendo </label>
 </div>
 <div class="pls cl-only" id="pls"></div>
 <div class="mrow" id="mrow">
@@ -505,6 +505,7 @@ body.fight #tc{--bz:clamp(64px,22vmin,104px);--jz:clamp(112px,34vmin,168px)}
 <div class="scr" id="fwin"><div class="panel sm"><div class="badge"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg></div><h1 id="fwt"></h1><div class="wc"><canvas id="fwc" width="20" height="22"></canvas></div><div class="enter" id="fws"></div><div class="enter" id="fwx"></div><div class="row"><button type="button" class="btn pri mini2" id="frm">Revancha</button><button type="button" class="btn mini2" id="fmn">Menú</button></div></div></div>
 <div class="scr" id="pause"><div class="panel sm"><h1>Pausa</h1><p class="sub" id="pnote"></p>
 <label class="vl">Música<input type="range" id="vm" min="0" max="100"></label><label class="vl">Efectos<input type="range" id="vs" min="0" max="100"></label>
+<label class="vl only-t" id="vjl">Joystick<input type="range" id="vj" min="0" max="100" step="5" aria-label="Sensibilidad del joystick"><b id="vjv" style="min-width:5.5em"></b></label>
 <div class="prow"><button type="button" class="btn mini2" id="pmute"></button><button type="button" class="btn mini2" id="pemo"><svg class="ic" aria-hidden="true"><use href="#i-smile"/></svg>Emotes</button><button type="button" class="btn mini2" id="ptut">Ver tutorial</button></div>
 <div class="prow"><button type="button" class="btn pri mini2" id="pres"><svg class="ic f" aria-hidden="true"><use href="#i-play"/></svg>Continuar</button><button type="button" class="btn ghost mini2" id="pexit">Salir al menú</button></div></div></div>
 <div class="scr" id="emo"><div class="panel"><h2><svg class="ic" aria-hidden="true"><use href="#i-smile"/></svg>Emotes</h2><div class="erow"><div class="epb" id="epbox"><canvas id="epv" width="48" height="48"></canvas><b id="epn"></b></div><div class="eside"><p class="sub">Elige un espacio de la rueda y luego el emote que quieres en él. Pasa el cursor por un emote para ver a tu personaje haciéndolo.</p><div class="eslots" id="eslots"></div></div></div><div class="egrid" id="egrid"></div><div id="elab">&nbsp;</div><button type="button" class="btn pri mini2" id="edone"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Listo</button></div></div>
@@ -959,8 +960,12 @@ if(touch){
  const rot=document.createElement('div');rot.id='rot';rot.textContent='Gira el celular para jugar mejor';document.body.appendChild(rot);
  tc.addEventListener('contextmenu',e=>e.preventDefault());
  const js=$('tj'),kn=$('tk'),CEN='translate(-50%,-50%)';
+ /* sensibilidad del joystick (0 = muy suave, 100 = muy sensible), se guarda en este celular */
+ let sens=35;try{const v=localStorage.getItem('pe_joy');if(v!==null&&isFinite(+v))sens=Math.max(0,Math.min(100,+v))}catch(e){}
+ const vj=$('vj'),sensTxt=()=>{$('vjv').textContent=sens<35?'Baja':sens<=65?'Media':'Alta'};vj.value=sens;sensTxt();
+ vj.oninput=()=>{sens=+vj.value;sensTxt();try{localStorage.setItem('pe_joy',String(sens))}catch(e){}};
  const mv=e=>{const r=js.getBoundingClientRect(),R0=r.width/2,m=R0*.6,dx=e.clientX-(r.left+R0),dy=e.clientY-(r.top+R0),d=Math.hypot(dx,dy)||1,s=Math.min(1,m/d);
-  kn.style.transform=CEN+' translate('+dx*s+'px,'+dy*s+'px)';const n=dx/m;tin.l=n<-.3?1:0;tin.r=n>.3?1:0;if(FC){const far=d>m*.45,a=dy/d;tin.u=far&&a<-.55?1:0;tin.d=far&&a>.55?1:0}};
+  kn.style.transform=CEN+' translate('+dx*s+'px,'+dy*s+'px)';const n=dx/m,side=.7-sens*.005;tin.l=n<-side?1:0;tin.r=n>side?1:0;if(FC){const far=d>m*(1.05-sens*.007),a=dy/d,ang=.85-sens*.003;tin.u=far&&a<-ang?1:0;tin.d=far&&a>ang?1:0}};
  js.addEventListener('pointerdown',e=>{if(tx.j!==null)return;tx.j=e.pointerId;try{js.setPointerCapture(e.pointerId)}catch(x){}mv(e);e.preventDefault()});
  js.addEventListener('pointermove',e=>{if(e.pointerId===tx.j)mv(e)});
  const jend=e=>{if(e.pointerId!==tx.j)return;tx.j=null;tin.l=tin.r=0;if(FC)tin.u=tin.d=0;kn.style.transform=CEN};
