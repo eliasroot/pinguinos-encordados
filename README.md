@@ -1,1 +1,1 @@
-# Don't le Go!
+# Don't let Go!
