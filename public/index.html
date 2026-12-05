@@ -663,7 +663,7 @@ function inputs(){if(mode==='local')return P.map((_,i)=>i?readK(i):or(readK(0),t
 /* ---------- ANIMACIONES Y BURBUJAS ---------- */
 const PARTY=190;
 /* prioridad: una emoción solo reemplaza a otra de igual o menor nivel */
-const PRIO={zzz:1,nom:2,wii:2,hi:3,mad:4,laugh:5,ouch:5,kiss:6,love:6,yay:7};
+const PRIO={zzz:1,hup:2,nom:2,wii:2,hi:3,mad:4,laugh:5,ouch:5,kiss:6,love:6,yay:7};
 let party=0,pairT={},bbBoxes=[];
 function emote(p,code,dur,arg){if(p.em&&PRIO[p.em]>PRIO[code])return false;p.em=code;p.emT=dur;p.emA=arg||0;return true}
 /* el amigo al que se saluda: el siguiente en la cuerda (el último saluda al anterior) */
@@ -675,6 +675,7 @@ function bubbleHTML(p){switch(p.em){
  case'ouch':return'¡Ayyy!';
  case'mad':return'¡Muévete! 💢';
  case'nom':return'¡Ñam!';
+ case'hup':return['¡Hup!','¡Ánimo!','¡Aguanta!'][p.emA%3];
  case'wii':return'¡Wiii!';
  case'zzz':return'Zzz…';
  default:return''}}
@@ -724,6 +725,7 @@ function fx(n,x,y){({j:()=>{sJump();puff(x,y,4,'#fff')},l:()=>{tone(90,.08,'sine
  b:()=>{tone(180,.25,'square',.09,720);puff(x,y,5,'#fff');SPRINGS.forEach((s,i)=>{if(Math.abs(s[0]+6-x)<2)springT[i]=12})},g:()=>{tone(700,.12,'sawtooth',.07,1400);puff(x,y,5,'#c9d2e0')},i:()=>{tone(660,.12,'square',.08,990);tone(990,.18,'sine',.09,null,.1);puff(x,y,8,'#fff6b0')},x:()=>{tone(500,.3,'triangle',.12,200);puff(x,y,14,'#8fe3ff')},
  o:()=>{tone(740,.07,'sine',.08);tone(990,.1,'sine',.08,null,.08)},
  k:()=>{tone(900,.09,'sine',.14,1600);tone(1300,.12,'sine',.08,700,.1);sHeart();burst(x,y,9,['#ff2f55','#ff5d7a','#e0103a'],1)},
+ u:()=>{tone(200,.06,'square',.07,320);noise(.05,1800,.05);puff(x,y,2,'#fff')},
  q:()=>[620,520,620,520,460].forEach((f,i)=>tone(f,.08,'triangle',.09,f*1.2,i*.1)),
  m:()=>{tone(150,.18,'sawtooth',.11,110);tone(130,.25,'sawtooth',.11,90,.18)},
  y:()=>{[784,1047,1319].forEach((f,i)=>tone(f,.15,'square',.08,null,i*.08));burst(x,y,16,['#ffd166','#ff4d6d','#3d8bff','#35c46a','#a864f0'])}})[n]?.();if(mode==='host')evq.push([n,x,y])}
@@ -790,6 +792,14 @@ function update(){
    const ma=a.hold?.2:(b.hold?1.8:1),mb=b.hold?.2:(a.hold?1.8:1);
    a.vx+=ux*f*ma;a.vy+=uy*f*ma;b.vx-=ux*f*mb;b.vy-=uy*f*mb;
   }}
+ /* JALAR: quien está arriba y mantiene CUERDA / S / ↓ recoge al compañero colgado y lo sube solo */
+ P.forEach(p=>{p.pl=0});
+ P.forEach((a,i)=>{if(!a.hold||!a.g)return;[i-1,i+1].forEach(j=>{const b=P[j];if(!b||b.g||b.y-a.y<8)return;
+  const dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)||1;if(d>MAXD+10||d<14)return;
+  a.pl=1;a.f=dx>=0?1:-1;
+  b.vy=Math.min(b.vy,b.y-a.y<26?-3.2:dy/d*1.8);b.vx+=dx/d*.45;
+  if(t%12===0)fx('u',a.x+5,a.y+8);
+  if(!a.em&&t%50===0)emote(a,'hup',34,t/50|0)})});
  P.forEach(phys);simRope();inv=Math.max(0,inv-1);
  /* tras rescatar a alguien hay un instante de gracia para que la cuerda se recoja (3 o 4 jugadores) */
  if(stretch()>MAXD&&!(inv>0&&P.length>2)){end('lose');return}
@@ -814,7 +824,7 @@ function update(){
 /* ---------- ONLINE (hasta 4: el anfitrión simula, los invitados mandan sus teclas) ---------- */
 const MYID=Math.random().toString(36).slice(2,10);
 let rin={},cfgKnown=false,peerN=0,seen={},lastCfg=0,joinName='',hostBi=0;
-function snap(){return{ph:state,ms:endMsg,bi:biome,ul:wul,n:P.length,got,hp,sd:shield?1:0,p:P.map(p=>[+p.x.toFixed(1),+p.y.toFixed(1),p.f,p.g?1:0,+p.wk.toFixed(1),p.hold?1:0,p.eat,p.sq,p.hk,p.hkT,+p.hx.toFixed(1),+p.hy.toFixed(1),p.em,p.emA]),fk:fish.map(f=>f[2]?1:0).join(''),hk:hearts.map(f=>f[2]?1:0).join(''),it:items.map(a=>a[3]?1:0).join(''),ev:evq.splice(0)}}
+function snap(){return{ph:state,ms:endMsg,bi:biome,ul:wul,n:P.length,got,hp,sd:shield?1:0,p:P.map(p=>[+p.x.toFixed(1),+p.y.toFixed(1),p.f,p.g?1:0,+p.wk.toFixed(1),p.hold?1:0,p.eat,p.sq,p.hk,p.hkT,+p.hx.toFixed(1),+p.hy.toFixed(1),p.em,p.emA,p.pl?1:0]),fk:fish.map(f=>f[2]?1:0).join(''),hk:hearts.map(f=>f[2]?1:0).join(''),it:items.map(a=>a[3]?1:0).join(''),ev:evq.splice(0)}}
 function onState(d){
  if(!d||!Array.isArray(d.p)||myIdx<0||!cfgKnown||d.n!==roster.length)return;
  if(typeof d.bi==='number'){biome=d.bi|0;wul=typeof d.ul==='number'?d.ul:-1}
@@ -826,7 +836,7 @@ function onState(d){
 }
 function tickGuest(){
  t++;
- P.forEach((p,i)=>{const s=tg&&tg[i];if(!s)return;p.vx=(s[0]-p.x)*.5;p.x+=p.vx;p.y+=(s[1]-p.y)*.5;p.f=s[2];p.g=!!s[3];p.wk=s[4];p.hold=!!s[5];p.eat=s[6];p.sq=s[7];p.hk=s[8];p.hkT=s[9];p.hx=s[10];p.hy=s[11];p.em=PRIO[s[12]]?s[12]:'';p.emA=s[13]|0});
+ P.forEach((p,i)=>{const s=tg&&tg[i];if(!s)return;p.vx=(s[0]-p.x)*.5;p.x+=p.vx;p.y+=(s[1]-p.y)*.5;p.f=s[2];p.g=!!s[3];p.wk=s[4];p.hold=!!s[5];p.eat=s[6];p.sq=s[7];p.hk=s[8];p.hkT=s[9];p.hx=s[10];p.hy=s[11];p.em=PRIO[s[12]]?s[12]:'';p.emA=s[13]|0;p.pl=s[14]|0});
  simRope();common();
  if(nr&&t%2===0)nr.emit('inp',{id:MYID,k:myInput()});
 }
@@ -1072,6 +1082,7 @@ function pen(p,i){let x=Math.round(p.x-cam),y=Math.round(p.y),ox=0,oy=0;
  else if(p.em==='mad')ox=(t>>1)&1?1:-1;
  else if(p.em==='kiss'){ox=2;oy=-((t>>4)&1)}
  else if(p.em==='love'){ox=-2;oy=-((t>>4)&1)}
+ else if(p.pl){ox=-p.f*((t>>2)&1)}
  const flp=RC&&p.gd<0;                                /* gravedad invertida: se dibuja boca abajo, espejado sobre su propia caja */
  if(flp){g.save();g.translate(0,2*(y+oy)+12);g.scale(1,-1)}
  charAt(p.sp,x+ox,y+oy,p);
@@ -1101,7 +1112,7 @@ function bubble(p,i,x,y){
 function charAt(s,x0,y0,p){
  const f=p.f,y=y0+(p.sq?1:0),fl=!p.g,st=Math.round(Math.sin(p.wk)*1.4),c=p.c,dk='#1b2536';
  const r=(dx,dy,w,h,col)=>R(f>0?x0+dx:x0+10-dx-w,y+dy,w,h,col);
- const arms=col=>{const wy=fl?y+3-p.hold*2:y+6;R(x0,wy,1,3,col);R(x0+9,wy,1,3,col)};
+ const arms=col=>{if(p.pl){const ph=(t>>3)&1;R(x0,y+(ph?3:6),1,3,col);R(x0+9,y+(ph?6:3),1,3,col);return}const wy=fl?y+3-p.hold*2:y+6;R(x0,wy,1,3,col);R(x0+9,wy,1,3,col)};
  const feet=col=>{R(x0+1+st,y0+11,3,1,col);R(x0+6-st,y0+11,3,1,col)};
  const wag=Math.sin(t/8)>0?1:0,shine=(dx,dy,w)=>r(dx,dy,w,1,'rgba(255,255,255,.35)');
  const D0=SPD[s]||SPD.peng;
