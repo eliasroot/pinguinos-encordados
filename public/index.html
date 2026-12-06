@@ -1301,7 +1301,7 @@ async function connect(){
  const fail=k=>{vcStop();if(k==='full')lobby(ic('alert','bad')+' El servidor dice que esa sala está llena.');else if(k==='ended')lobby(ic('alert','bad')+' El anfitrión cerró la sala. Este enlace ya venció.');else if(state==='start')lobby(ic('alert','bad')+' Se perdió la conexión con el servidor.')};
  try{
   nr=await wsRoom(code,fail);gNet();
-  if(mode==='host'){roster=[{id:MYID}];nr.on('hello',m=>onHello(m.data));nr.on('emo',m=>{const d=m.data;if(!d||typeof d.id!=='string'||state!=='play'||RC)return;const i=roster.findIndex(e=>e.id===d.id),k=d.i|0;if(i>=0&&P[i]&&EMO[k]&&!P[i].dead&&emote(P[i],'ex',emDur(k),k))fx(emSfx(k),P[i].x+5,P[i].y-4)});nr.on('inp',m=>{const d=m.data;if(d&&d.vs){vcRecv(d.vs);return}if(d&&d.fz){fTun(d.fz,d.d);return}if(d&&d.k&&typeof d.id==='string')rin[d.id]={l:!!d.k.l,r:!!d.k.r,u:!!d.k.u,d:!!d.k.d}})}
+  if(mode==='host'){roster=[{id:MYID}];nr.on('hello',m=>onHello(m.data));nr.on('emo',m=>fOnEmo(m.data));nr.on('inp',m=>{const d=m.data;if(d&&d.vs){vcRecv(d.vs);return}if(d&&d.fz){fTun(d.fz,d.d);return}if(d&&d.k&&typeof d.id==='string')rin[d.id]={l:!!d.k.l,r:!!d.k.r,u:!!d.k.u,d:!!d.k.d}})}
   else{myIdx=-1;nr.on('cfg',m=>onCfg(m.data));nr.on('st',m=>{const d=m.data;if(d&&d.vs)vcRecv(d.vs);else if(d&&d.fz)fTun(d.fz,d.d);else onState(d)});setInterval(()=>{if(state==='start')sendHello()},1000)}
   const op0=onPeers;nr.onPeers(()=>{op0();vcPeers()});onPeers();vcInit();
  }catch(e){lobby(ic('alert','bad')+' No se pudo conectar. Abre el juego desde la dirección del servidor, no desde el archivo.')}
@@ -2668,7 +2668,7 @@ function uiPop(sel){const el=document.querySelector(sel);if(!el)return;el.classL
   b.style.cssText='--dx:'+(Math.cos(a)*1.9).toFixed(2)+'em;--dy:'+(Math.sin(a)*1.9).toFixed(2)+'em;background:'+k[i&3];el.appendChild(b);setTimeout(()=>b.remove(),520)}}
 function uiBlip(fr){try{if(typeof tone==='function'&&master&&!muted)tone(fr,.035,'square',.025)}catch(e){}}
 const emoClose=()=>$('emo').classList.remove('on');
-function doEmote(i){if(!EMO[i]||!emoOK())return;if(mode==='guest'){if(nr)nr.emit('emo',{id:MYID,i});return}const p=P[FC?FC.me|0:0];if(p&&!p.dead&&emote(p,'ex',emDur(i),i))fx(emSfx(i),p.x+5,p.y-4)}
+function doEmote(i){if(!EMO[i]||!emoOK())return;if(mode==='guest'){fSend('emo',{id:MYID,i});return}const p=P[FC?FC.me|0:0];if(p&&!p.dead&&emote(p,'ex',emDur(i),i))fx(emSfx(i),p.x+5,p.y-4)}
 $('bemo').onclick=()=>{if(RC)return;initAudio();state==='play'&&!pz?toggleWheel():openEmo()};
 $('wed').onclick=openEmo;$('edone').onclick=emoClose;
 $('whl').onclick=e=>{if(e.target===$('whl'))closeWheel()};
@@ -3035,7 +3035,8 @@ function fGuestTick(){const F=FC;t++;F.pt++;
 /* ---- mensajes de la sala ---- */
 /* En línea la pelea usa los canales 'st' (anfitrión→invitado) e 'inp' (invitado→anfitrión) */
 function fSend(n,d){if(!nr)return;if(mode==='host')nr.emit('st',{fz:n,d});else nr.emit('inp',{id:MYID,fz:n,d})}
-function fTun(n,d){if(n==='fs')fOnSnap(d);else if(n==='fgo')fOnGo(d);else if(n==='fq')fOnQ();else if(n==='fin')fOnIn(d)}
+function fOnEmo(d){if(mode!=='host'||!d||typeof d.id!=='string'||state!=='play'||RC)return;const i=roster.findIndex(e=>e.id===d.id),k=d.i|0;if(i>=0&&P[i]&&EMO[k]&&!P[i].dead&&!P[i].ko&&emote(P[i],'ex',emDur(k),k))fx(emSfx(k),P[i].x+5,P[i].y-4)}
+function fTun(n,d){if(n==='emo')fOnEmo(d);else if(n==='fs')fOnSnap(d);else if(n==='fgo')fOnGo(d);else if(n==='fq')fOnQ();else if(n==='fin')fOnIn(d)}
 function fOnIn(d){if(!FC||FC.net!=='host'||!d||!d.k||!roster[1]||d.id!==roster[1].id)return;const k=d.k,c=d.c||{},r=FR;
  r.k={l:!!k.l,r:!!k.r,u:!!k.u,d:!!k.d,a:!!k.a,h:!!k.h};['u','a','h'].forEach(x=>{if((c[x]|0)!==r.c[x]){r.pend[x]=1;r.c[x]=c[x]|0}})}
 function fOnGo(d){if(mode!=='guest'||!d||!Array.isArray(d.ro)||d.ro.length<2)return;FROS=d.ro.slice(0,2).map(e=>cleanEntry(e,''));ONF=true;gm='fight';FGMAP=d.mp|0;startFight('guest')}
