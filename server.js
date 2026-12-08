@@ -16,30 +16,6 @@ const rid = n => crypto.randomBytes(n).toString('base64url');
 const sha = s => crypto.createHash('sha256').update(String(s)).digest();
 const COOKIE = /(?:^|;\s*)pe_s=([\w-]{16,})/;
 
-// Conexión con MongoDB
-const mongoose = require('mongoose');
-
-const MONGO_URI = process.env.MONGO_URI;
-mongoose.connect(MONGO_URI)
-.then(() => console.log('Conectado a MongoDB exitosamente'))
-.catch(err => console.error('Error al conectar MongoDB:', err.message));
-
-// Esquema del Jugador
-const jugadorSchema = new mongoose.Schema({
-  googleId: { type: String, unique: true },
-  email: String,
-  nombreJugador: String,
-  idJuego: { type: String, unique: true },
-  fechaRegistro: { type: Date, default: Date.now },
-  ropa: { type: Array, default: [] },
-  armas: { type: Array, default: [] },
-  amigos: { type: Array, default: [] },
-  solicitudesAmistad: { type: Array, default: [] },
-  premios: { type: Array, default: [] }
-});
-
-const Jugador = mongoose.model('Jugador', jugadorSchema);
-
 function session(req, res) {
   const m = COOKIE.exec(req.headers.cookie || '');
   let s = m && sessions.get(m[1]);
